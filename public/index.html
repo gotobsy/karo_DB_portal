@@ -1,0 +1,144 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KaroEarth ポータル</title>
+<style>
+:root{--bg:#e8eef0;--sheet:#fff;--ink:#14303d;--sub:#587080;--line:#c5d3d9;--sea:#17617a;--red:#b3362c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0e2029;--sheet:#162d38;--ink:#e3edf0;--sub:#93abb6;--line:#2b4956;--sea:#6cc0d8;--red:#ff8d80;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic UI",sans-serif}
+header,main{max-width:1000px;margin:auto;padding:12px 16px}
+h1{font:700 26px/1.3 "Hiragino Mincho ProN","Yu Mincho",serif;margin:8px 0}h2{font-size:18px;margin:24px 0 8px}
+nav{display:flex;flex-wrap:wrap;gap:4px 18px;border-bottom:3px double var(--line);padding-bottom:6px}
+a{color:var(--sea)}nav a{text-decoration:none;font-weight:700}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:4px;overflow-x:auto}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+.dot{display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:2px;border:1px solid var(--line)}
+input,select,button{font:inherit;color:inherit;background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:5px 10px;margin:0 6px 8px 0}
+img.head{width:24px;height:24px;vertical-align:middle;margin-right:8px;image-rendering:pixelated}
+img.banner{max-width:100%;max-height:260px;border-radius:4px}
+canvas{width:100%;height:65vh;background:var(--sheet);border:1px solid var(--line);touch-action:none;cursor:crosshair}
+.sub{color:var(--sub);font-size:13px}.bad{color:var(--red)}
+</style></head><body>
+<header><h1>KaroEarth ポータル</h1>
+<nav><a href="#home">概況</a><a href="#nations">国家</a><a href="#players">プレイヤー</a><a href="#econ">経済</a><a href="#map">領土地図</a><a href="#gates">ゲート</a></nav>
+<div id="stamp" class="sub"></div></header><main id="app">読み込み中</main>
+<script>
+const $=s=>document.querySelector(s), app=$('#app');
+const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const num=v=>v==null?'—':v.toLocaleString('ja-JP');
+const date=v=>v?new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'—';
+const hours=m=>m==null?'—':Math.floor(m/60)+'時間'+m%60+'分';
+const MC='000000 0000aa 00aa00 00aaaa aa0000 aa00aa ffaa00 aaaaaa 555555 5555ff 55ff55 55ffff ff5555 ff55ff ffff55 ffffff'.split(' ');
+let D, C=new Map(), P=[], CO=[];
+
+function load(d){
+  D=d; P=d.players?.players||[]; CO=d.companies?.companies||[]; C=new Map();
+  for(const c of d.countries?.countries||[]) C.set(c.id,{...c});
+  for(const m of d.map?.countries||[]) C.set(m.id,{...C.get(m.id),id:m.id,name:C.get(m.id)?.name??m.name,info:m});
+}
+const color=c=>/^#[0-9a-f]{6}$/i.test(c?.info?.color)?c.info.color:'#'+(MC[parseInt(c?.color,16)]||'888888');
+const nation=id=>{const c=C.get(id);return c?`<a href="#n-${id}"><span class="dot" style="background:${color(c)}"></span>${esc(c.name)}</a>`:id==null?'無所属':'ID '+esc(id)};
+const player=name=>{const p=P.find(p=>p.name===name);const h=p?.head?.startsWith('/')?`<img class="head" loading="lazy" alt="" src="https://karon.jp${esc(encodeURI(p.head))}" onerror="this.remove()">`:'';return `<a href="#p-${encodeURIComponent(name)}">${h}${esc(name)}</a>`};
+const table=(head,rows)=>rows.length?`<div class="sheet"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p class="sub">該当するデータがありません。</p>';
+
+// 検索と並び替えつきランキング(同点は同順位、値なしは順位なし)
+function ranking(el,items,sorts,head,row){
+  el.innerHTML=`<input type="search" placeholder="名前で検索" aria-label="名前で検索"><select aria-label="並び順">${sorts.map((s,i)=>`<option value="${i}">${s[0]}順</option>`).join('')}</select><div></div>`;
+  const [q,s]=el.children, out=el.lastChild;
+  const draw=()=>{
+    const f=sorts[s.value][1];
+    const all=[...items].sort((a,b)=>(f(b)??-Infinity)-(f(a)??-Infinity));
+    let rank=0,prev;
+    const ranked=all.map((x,i)=>{const v=f(x);if(v!==prev){rank=i+1;prev=v}return[x,v==null?'—':rank]});
+    const hit=ranked.filter(([x])=>x.name.toLowerCase().includes(q.value.toLowerCase()));
+    out.innerHTML=table(['順位',...head],hit.slice(0,200).map(([x,r])=>[r,...row(x)]))+(hit.length>200?`<p class="sub">${hit.length}件中200件を表示。検索で絞り込めます。</p>`:'');
+  };
+  q.oninput=s.onchange=draw; draw();
+}
+const gateRows=g=>g.map(g=>[esc(g.rank),{OPEN:'開放中',BREAKING:'攻略中',CLEARED:'攻略完了'}[g.status]||esc(g.status),`<a href="#map-${+g.x}_${+g.z}">${num(g.x)}, ${num(g.z)}</a>`,esc(g.theme),g.special?'特殊':'通常',date(g.openedAt),date(g.breakAt),g.break?`残り値 ${esc(g.break.remaining)} / ボス${g.break.bossAlive?'生存':'撃破'}`:'—']);
+const gateHead=['ランク','状態','座標 X, Z','テーマ','種類','開放','break予定','break情報'];
+
+const pages={
+  home(){
+    const s=D.servers, wars=[],seen=new Set();
+    for(const c of C.values())for(const id of c.atWarWith||[]){const k=[c.id,id].sort().join();if(!seen.has(k)){seen.add(k);wars.push([nation(c.id),nation(id)])}}
+    app.innerHTML='<h2>サーバー</h2>'+table(['名前','状態','接続人数','TPS'],(s?.servers||[]).map(x=>[esc(x.name),x.online?'稼働中':'<span class="bad">停止中</span>',num(x.players),num(x.tps)]))
+    +`<p>次回再起動: ${date(s?.nextRestartAt)}<br>国家 ${C.size} / 登録プレイヤー ${num(D.players?.count)} / 企業 ${CO.length}</p><h2>交戦中</h2>`+table(['国家','相手'],wars);
+  },
+  nations(){
+    app.innerHTML='<h2>国家ランキング</h2><div></div>';
+    ranking(app.lastChild,[...C.values()],[['領土',c=>c.chunks],['国民数',c=>c.members],['レベル',c=>c.level??c.info?.lv],['経過日数',c=>c.days]],['国家','国王・元首','Lv','国民','チャンク','日数','連邦'],
+    c=>[nation(c.id),c.info?.owner?player(c.info.owner):'—',num(c.level??c.info?.lv),num(c.members),num(c.chunks),num(c.days),esc(c.federation)]);
+  },
+  n(id){
+    const c=C.get(+id); if(!c)return app.textContent='この国家は見つかりません。';
+    const m=c.info||{}, split=s=>(s||'').split(/\s*,\s*/).filter(Boolean);
+    const rel=(ids,names)=>ids?.length?ids.map(nation).join('、'):ids?'なし':split(names).map(esc).join('、')||'—';
+    const people=split(m.members), list=people.length?people:P.filter(p=>p.countryId===c.id).map(p=>p.name);
+    app.innerHTML=`<h2>${nation(c.id)}</h2>${/^https:\/\//.test(m.banner)?`<img class="banner" alt="国旗・バナー" referrerpolicy="no-referrer" src="${esc(m.banner)}">`:''}<p>${esc(m.lore||'')}</p>
+    <p>${esc(m.ownername||'元首')}: ${m.owner?player(m.owner):'—'}<br>Lv ${num(c.level??m.lv)} / ${num(c.chunks)}チャンク / 平和状態 ${(c.peace??m.peace)?'有効':'無効'}<br>連邦: ${esc(c.federation)}</p>
+    <p>同盟: ${rel(c.alliance,m.alliance)}<br>敵対: ${rel(c.hostility,m.hostility)}<br>交戦中: ${rel(c.atWarWith)}<br>友好: ${split(m.friendly).map(esc).join('、')||'—'}</p>
+    <h2>${esc(m.membersname||'国民')}(${list.length}人)</h2><p>${list.map(player).join('、')}</p>`;
+  },
+  players(){
+    const count=k=>Object.entries(P.reduce((a,p)=>{if(p.hunter)a[p.hunter[k]]=(a[p.hunter[k]]||0)+1;return a},{})).map(([n,v])=>`${esc(n)} ${v}人`).join('、');
+    app.innerHTML=`<h2>プレイ時間ランキング</h2><p class="sub">基準日時 ${date(D.players?.playTimeSince)} / 取得 ${P.length}人(登録 ${num(D.players?.count)}人)<br>ハンターランク: ${count('rank')}<br>クラス: ${count('class')}</p><div></div>`;
+    ranking(app.lastChild,P,[['週間',p=>p.playMinutes?.week],['月間',p=>p.playMinutes?.month],['累計',p=>p.playMinutes?.total]],['名前','国家','ハンター','週間','月間','累計'],
+    p=>[player(p.name),nation(p.countryId),p.hunter?esc(p.hunter.rank+' '+p.hunter.class):'—',...['week','month','total'].map(k=>hours(p.playMinutes?.[k]))]);
+  },
+  p(name){
+    const p=P.find(p=>p.name===name); if(!p)return app.textContent='このプレイヤーは一覧にありません。';
+    app.innerHTML=`<h2>${player(p.name)}</h2><p>国家: ${nation(p.countryId)}<br>ハンター: ${p.hunter?esc(p.hunter.rank+' '+p.hunter.class)+(p.hunter.chosen?'(chosen)':''):'未設定'}<br>指名手配: ${p.wanted?'<span class="bad">あり</span>':'なし'}<br>週間 ${hours(p.playMinutes?.week)}<br>月間 ${hours(p.playMinutes?.month)}<br>累計 ${hours(p.playMinutes?.total)}</p>`;
+  },
+  econ(){
+    const T=D.trades?.trades||[], sum={}; for(const t of T)sum[t.companyId]=(sum[t.companyId]||0)+t.price*t.shares;
+    const type={STOCK_COMPANY:'株式会社',STATE_OWNED:'国営企業',SOLE_PROPRIETORSHIP:'個人事業',LIMITED_LIABILITY:'有限責任会社',COOPERATIVE:'協同組合',FOUNDATION:'財団',NONPROFIT:'非営利団体',RELIGIOUS:'宗教団体'};
+    app.innerHTML='<h2>企業ランキング</h2><div></div><h2>最近の取引</h2>'+table(['日時','企業','価格','株数','金額(価格×株数)'],[...T].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,50).map(t=>[date(t.at),esc(CO.find(c=>c.id===t.companyId)?.name??'ID '+t.companyId),num(t.price),num(t.shares),num(t.price*t.shares)]));
+    ranking(app.children[1],CO,[['資本金',c=>c.capital],['株価',c=>c.stock?.last],['売出株数',c=>c.stock?.sharesForSale],['取引総額',c=>sum[c.id]]],['企業','形態','業種','資本金','最終価格','売 / 買','売出','取引総額'],
+    c=>[`<span title="${esc(c.description)}">${esc(c.name)}</span>${c.stock?.halted?' <span class="bad">取引停止</span>':''}`,type[c.type]||esc(c.type),esc((c.industries||[]).join('、')),num(c.capital),num(c.stock?.last),num(c.stock?.ask)+' / '+num(c.stock?.bid),num(c.stock?.sharesForSale),num(sum[c.id])]);
+  },
+  gates(){
+    const g=D.gates?.gates||[], n={}; for(const x of g)n[x.rank]=(n[x.rank]||0)+1;
+    app.innerHTML=`<h2>ゲート</h2><p>ランク別: ${Object.entries(n).map(([r,v])=>`${esc(r)} ${v}件`).join('、')}</p>`+['BREAKING','OPEN','CLEARED'].map(s=>table(gateHead,gateRows(g.filter(x=>x.status===s)))).join('<br>');
+  },
+  map(at){
+    app.innerHTML='<h2>領土地図</h2><input id="x" type="number" placeholder="X(ブロック)"><input id="z" type="number" placeholder="Z(ブロック)"><button id="go">座標を調べる</button><button id="in">拡大</button><button id="out">縮小</button><p id="hit">ドラッグで移動、クリックで所有国を表示。丸印はゲートです。</p><canvas></canvas>';
+    const cv=$('canvas'),g=cv.getContext('2d'),a=D.territories?.chunks||[],own=new Map();
+    for(let i=0;i+2<a.length;i+=3)own.set(a[i]+','+a[i+1],a[i+2]);
+    cv.width=cv.clientWidth;cv.height=cv.clientHeight;
+    let s=1,x=0,z=0,mark,drag;
+    const draw=()=>{
+      g.clearRect(0,0,cv.width,cv.height);
+      const px=v=>cv.width/2+(v-x)*s, pz=v=>cv.height/2+(v-z)*s;
+      for(const[k,id]of own){const[i,j]=k.split(',');g.fillStyle=color(C.get(id));g.fillRect(px(+i),pz(+j),Math.max(s,1),Math.max(s,1))}
+      g.strokeStyle=getComputedStyle(document.body).color;g.lineWidth=2;
+      for(const t of D.gates?.gates||[])if(t.status!=='CLEARED'){g.beginPath();g.arc(px(t.x/16),pz(t.z/16),4,0,7);g.stroke()}
+      if(mark)g.strokeRect(px(mark[0])-5,pz(mark[1])-5,10+s,10+s);
+    };
+    const look=(bx,bz)=>{const i=Math.floor(bx/16),j=Math.floor(bz/16),id=own.get(i+','+j);mark=[i,j];$('#hit').innerHTML=`X ${Math.floor(bx)}, Z ${Math.floor(bz)}(チャンク ${i}, ${j}): ${id==null?'所有国なし':nation(id)}`;draw()};
+    const zoom=f=>{s=Math.min(32,Math.max(.1,s*f));draw()};
+    $('#in').onclick=()=>zoom(1.6);$('#out').onclick=()=>zoom(1/1.6);
+    $('#go').onclick=()=>{const bx=+$('#x').value,bz=+$('#z').value;x=bx/16;z=bz/16;s=Math.max(s,4);look(bx,bz)};
+    cv.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2)};
+    cv.onpointerdown=e=>{drag={x:e.clientX,z:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)};
+    cv.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dz=e.clientY-drag.z;x-=dx/s;z-=dz/s;drag={x:e.clientX,z:e.clientY,moved:drag.moved+Math.abs(dx)+Math.abs(dz)};draw()};
+    cv.onpointerup=e=>{if(drag?.moved<5)look((x+(e.offsetX-cv.width/2)/s)*16,(z+(e.offsetY-cv.height/2)/s)*16);drag=null};
+    if(at){const[bx,bz]=at.split('_').map(Number);$('#x').value=bx;$('#z').value=bz;$('#go').click()}
+    else if(own.size){const p=[...own.keys()].map(k=>k.split(',').map(Number));const r=i=>p.reduce((m,v)=>[Math.min(m[0],v[i]),Math.max(m[1],v[i])],[1e9,-1e9]);const X=r(0),Z=r(1);x=(X[0]+X[1])/2;z=(Z[0]+Z[1])/2;s=Math.min(cv.width/(X[1]-X[0]+1),cv.height/(Z[1]-Z[0]+1));draw()}
+  }
+};
+function route(){
+  if(!D)return;
+  const h=location.hash.slice(1)||'home', i=h.indexOf('-');
+  const key=i<0?h:h.slice(0,i);
+  (pages[key]||pages.home)(i<0?'':decodeURIComponent(h.slice(i+1)));
+}
+async function refresh(){
+  try{
+    const d=await (await fetch('data.json',{cache:'no-store'})).json();
+    if(d.fetchedAt===D?.fetchedAt)return;
+    load(d);
+    $('#stamp').innerHTML=`取得日時 ${date(d.fetchedAt)}(日本時間、約1時間ごとに更新)${d.errors.length?`<span class="bad"> 取得失敗: ${esc(d.errors.join('、'))}</span>`:''}`;
+    route();
+  }catch{if(!D)app.textContent='data.json を読めません。先に node fetch.mjs を実行してください。'}
+}
+onhashchange=route; refresh(); setInterval(refresh,300000);
+</script></body></html>
