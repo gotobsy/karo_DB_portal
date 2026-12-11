@@ -14,12 +14,17 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 10px;border-bottom:1
 input,select,button{font:inherit;color:inherit;background:var(--sheet);border:1px solid var(--line);border-radius:4px;padding:5px 10px;margin:0 6px 8px 0}
 img.head{width:24px;height:24px;vertical-align:middle;margin-right:8px;image-rendering:pixelated}
 img.banner{max-width:100%;max-height:260px;border-radius:4px}
-canvas{width:100%;height:65vh;background:var(--sheet);border:1px solid var(--line);touch-action:none;cursor:crosshair}
+ #q{width:100%;box-sizing:border-box;margin:10px 0 4px}#found a{display:inline-block;padding:6px 12px 6px 0}
+.ok,.ng,.mid{font-weight:700;color:#18803c}.ng{color:var(--red)}.mid{color:#a86b00}@media(prefers-color-scheme:dark){.ok{color:#68d68c}.mid{color:#f0b84a}}
+svg{width:100%;height:auto;background:var(--sheet);border:1px solid var(--line)}.up{display:flex;gap:1px;height:20px}.up i{flex:1;background:#2a9d55}.up i.d{background:#c9453a}
+@media(max-width:600px){body{font-size:16px}header,main{padding:8px 10px}nav{flex-wrap:nowrap;overflow-x:auto;white-space:nowrap}nav a{padding:8px 0}input,select{min-height:44px;font-size:16px}
+.sheet{border:0;background:none}table,tbody,tr,td{display:block}tr.h{display:none}tr{background:var(--sheet);border:1px solid var(--line);border-radius:6px;margin-bottom:8px;padding:4px 0}
+td{display:flex;justify-content:space-between;gap:12px;border:0;white-space:normal;text-align:right;padding:3px 10px;overflow-wrap:anywhere}td::before{content:attr(data-l);color:var(--sub);flex:none}}
 .sub{color:var(--sub);font-size:13px}.bad{color:var(--red)}
 </style></head><body>
 <header><h1>KaroEarth ポータル</h1>
-<nav><a href="#home">概況</a><a href="#nations">国家</a><a href="#players">プレイヤー</a><a href="#econ">経済</a><a href="#map">領土地図</a><a href="#gates">ゲート</a></nav>
-<div id="stamp" class="sub"></div></header><main id="app">読み込み中</main>
+<nav><a href="#home">概況</a><a href="#nations">国家</a><a href="#players">プレイヤー</a><a href="#econ">経済</a><a href="#hunters">ハンター</a><a href="#gates">ゲート</a></nav>
+<input id="q" type="search" placeholder="プレイヤー・国家・企業を検索" aria-label="全体検索"><div id="found"></div><div id="stamp" class="sub"></div></header><main id="app">読み込み中</main>
 <script>
 const $=s=>document.querySelector(s), app=$('#app');
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -37,7 +42,7 @@ function load(d){
 const color=c=>/^#[0-9a-f]{6}$/i.test(c?.info?.color)?c.info.color:'#'+(MC[parseInt(c?.color,16)]||'888888');
 const nation=id=>{const c=C.get(id);return c?`<a href="#n-${id}"><span class="dot" style="background:${color(c)}"></span>${esc(c.name)}</a>`:id==null?'無所属':'ID '+esc(id)};
 const player=name=>{const p=P.find(p=>p.name===name);const h=p?.head?.startsWith('/')?`<img class="head" loading="lazy" alt="" src="https://karon.jp${esc(encodeURI(p.head))}" onerror="this.remove()">`:'';return `<a href="#p-${encodeURIComponent(name)}">${h}${esc(name)}</a>`};
-const table=(head,rows)=>rows.length?`<div class="sheet"><table><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p class="sub">該当するデータがありません。</p>';
+const table=(head,rows)=>rows.length?`<div class="sheet"><table><tr class="h">${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((x,i)=>`<td data-l="${head[i]}"><span>${x}</span></td>`).join('')}</tr>`).join('')}</table></div>`:'<p class="sub">該当するデータがありません。</p>';
 
 // 検索と並び替えつきランキング(同点は同順位、値なしは順位なし)
 function ranking(el,items,sorts,head,row){
@@ -53,15 +58,31 @@ function ranking(el,items,sorts,head,row){
   };
   q.oninput=s.onchange=draw; draw();
 }
-const gateRows=g=>g.map(g=>[esc(g.rank),{OPEN:'開放中',BREAKING:'攻略中',CLEARED:'攻略完了'}[g.status]||esc(g.status),`<a href="#map-${+g.x}_${+g.z}">${num(g.x)}, ${num(g.z)}</a>`,esc(g.theme),g.special?'特殊':'通常',date(g.openedAt),date(g.breakAt),g.break?`残り値 ${esc(g.break.remaining)} / ボス${g.break.bossAlive?'生存':'撃破'}`:'—']);
+const gateRows=g=>g.map(g=>[esc(g.rank),{OPEN:'開放中',BREAKING:'攻略中',CLEARED:'攻略完了'}[g.status]||esc(g.status),`${num(g.x)}, ${num(g.z)}`,esc(g.theme),g.special?'特殊':'通常',date(g.openedAt),date(g.breakAt),g.break?`残り値 ${esc(g.break.remaining)} / ボス${g.break.bossAlive?'生存':'撃破'}`:'—']);
 const gateHead=['ランク','状態','座標 X, Z','テーマ','種類','開放','break予定','break情報'];
 
 const pages={
   home(){
-    const s=D.servers, wars=[],seen=new Set();
+    const s=D.servers?.servers||[], H=D.history||[], now=Date.now(), wars=[], seen=new Set();
     for(const c of C.values())for(const id of c.atWarWith||[]){const k=[c.id,id].sort().join();if(!seen.has(k)){seen.add(k);wars.push([nation(c.id),nation(id)])}}
-    app.innerHTML='<h2>サーバー</h2>'+table(['名前','状態','接続人数','TPS'],(s?.servers||[]).map(x=>[esc(x.name),x.online?'稼働中':'<span class="bad">停止中</span>',num(x.players),num(x.tps)]))
-    +`<p>次回再起動: ${date(s?.nextRestartAt)}<br>国家 ${C.size} / 登録プレイヤー ${num(D.players?.count)} / 企業 ${CO.length}</p><h2>交戦中</h2>`+table(['国家','相手'],wars);
+    const total=h=>Object.values(h.s).reduce((a,v)=>a+(v[1]||0),0), max=Math.max(1,...H.map(total));
+    const pt=h=>`${40+(h.t-now+864e5)/864e5*550},${150-total(h)/max*130}`;
+    const lines=H.map((h,i)=>i&&h.t-H[i-1].t<24e5?`<line x1="${pt(H[i-1]).split(',')[0]}" y1="${pt(H[i-1]).split(',')[1]}" x2="${pt(h).split(',')[0]}" y2="${pt(h).split(',')[1]}"/>`:'').join('');
+    app.innerHTML='<h2>サーバー</h2>'+table(['名前','状態','接続人数','TPS'],s.map(x=>[esc(x.name),x.online?'<span class="ok">● 稼働中</span>':'<span class="ng">● 停止中</span>',num(x.players),`<span class="${x.tps>=18?'ok':x.tps>=15?'mid':'ng'}">${num(x.tps)}</span>`]))
+    +`<p>次回再起動: ${date(D.servers?.nextRestartAt)}</p><h2>接続人数(直近24時間)</h2><svg viewBox="0 0 600 175" role="img" aria-label="接続人数の推移" fill="currentColor" font-size="14"><text x="6" y="24">${max}</text><text x="20" y="154">0</text><text x="40" y="170">24時間前</text><text x="565" y="170">今</text><g stroke="var(--sea)" stroke-width="2.5" stroke-linecap="round">${lines}${H.map(h=>`<path d="M${pt(h)}h0" stroke-width="5"/>`).join('')}</g></svg>`
+    +'<h2>稼働具合</h2><p class="sub">左が古い記録。緑は稼働、赤は停止。取得できなかった時間は含みません。</p>'+s.map(x=>{const r=H.filter(h=>h.s[x.name]);return `<p>${esc(x.name)} ${r.length?Math.round(r.filter(h=>h.s[x.name][0]).length/r.length*100)+'%':'—'}<span class="up">${r.map(h=>`<i class="${h.s[x.name][0]?'':'d'}" title="${date(h.t)}"></i>`).join('')}</span></p>`}).join('')
+    +'<h2>交戦中</h2>'+table(['国家','相手'],wars);
+  },
+  hunters(){
+    const all=P.filter(p=>p.hunter), order=['E','D','C','B','A','S','SS','SSS'];
+    const tally=f=>Object.entries(all.reduce((a,p)=>{const k=f(p);a[k]=(a[k]||0)+1;return a},{})).sort((a,b)=>b[1]-a[1]);
+    const opts=(label,k)=>`<select data-k="${k}" aria-label="${label}"><option value="">${label}: すべて</option>${tally(p=>p.hunter[k]).map(([v])=>`<option>${esc(v)}</option>`).join('')}</select>`;
+    app.innerHTML=`<h2>ハンター(${all.length}人)</h2><p><a href="#gates">ゲート一覧を見る</a></p>`+table(['ランク','人数'],tally(p=>p.hunter.rank).sort((a,b)=>order.indexOf(b[0])-order.indexOf(a[0])).map(([k,v])=>[esc(k),v]))+'<br>'+table(['クラス','人数'],tally(p=>p.hunter.class).map(([k,v])=>[esc(k),v]))
+    +'<h2>国別ハンター数(上位10)</h2>'+table(['国家','人数'],tally(p=>p.countryId??'').slice(0,10).map(([k,v])=>[nation(k===''?null:+k),v]))
+    +`<h2>ハンター検索</h2>${opts('ランク','rank')}${opts('クラス','class')}<div id="hl"></div><h2>指名手配</h2><p>${P.filter(p=>p.wanted).map(p=>player(p.name)).join('、')||'なし'}</p>`;
+    const sel=[...app.querySelectorAll('select')];
+    const draw=()=>ranking($('#hl'),all.filter(p=>sel.every(s=>!s.value||String(p.hunter[s.dataset.k])===s.value)),[['ハンターランク',p=>order.indexOf(p.hunter.rank)],['累計プレイ時間',p=>p.playMinutes?.total]],['名前','ランク','クラス','chosen','累計'],p=>[player(p.name),esc(p.hunter.rank),esc(p.hunter.class),p.hunter.chosen?'はい':'—',hours(p.playMinutes?.total)]);
+    sel.forEach(s=>s.onchange=draw); draw();
   },
   nations(){
     app.innerHTML='<h2>国家ランキング</h2><div></div>';
@@ -86,7 +107,7 @@ const pages={
   },
   p(name){
     const p=P.find(p=>p.name===name); if(!p)return app.textContent='このプレイヤーは一覧にありません。';
-    app.innerHTML=`<h2>${player(p.name)}</h2><p>国家: ${nation(p.countryId)}<br>ハンター: ${p.hunter?esc(p.hunter.rank+' '+p.hunter.class)+(p.hunter.chosen?'(chosen)':''):'未設定'}<br>指名手配: ${p.wanted?'<span class="bad">あり</span>':'なし'}<br>週間 ${hours(p.playMinutes?.week)}<br>月間 ${hours(p.playMinutes?.month)}<br>累計 ${hours(p.playMinutes?.total)}</p>`;
+    app.innerHTML=`<h2>${player(p.name)}</h2><p>国家: ${nation(p.countryId)}<br>立場: ${[...C.values()].filter(c=>c.info?.owner===p.name).map(c=>esc(c.name+'の'+(c.info.ownername||'元首'))).join('、')||'—'}<br>累計順位: ${p.playMinutes?.total==null?'—':P.filter(o=>o.playMinutes?.total>p.playMinutes.total).length+1+'位'}<br>ハンター: ${p.hunter?esc(p.hunter.rank+' '+p.hunter.class)+(p.hunter.chosen?'(chosen)':''):'未設定'}<br>指名手配: ${p.wanted?'<span class="bad">あり</span>':'なし'}<br>週間 ${hours(p.playMinutes?.week)}<br>月間 ${hours(p.playMinutes?.month)}<br>累計 ${hours(p.playMinutes?.total)}</p>`;
   },
   econ(){
     const T=D.trades?.trades||[], sum={}; for(const t of T)sum[t.companyId]=(sum[t.companyId]||0)+t.price*t.shares;
@@ -98,31 +119,6 @@ const pages={
   gates(){
     const g=D.gates?.gates||[], n={}; for(const x of g)n[x.rank]=(n[x.rank]||0)+1;
     app.innerHTML=`<h2>ゲート</h2><p>ランク別: ${Object.entries(n).map(([r,v])=>`${esc(r)} ${v}件`).join('、')}</p>`+['BREAKING','OPEN','CLEARED'].map(s=>table(gateHead,gateRows(g.filter(x=>x.status===s)))).join('<br>');
-  },
-  map(at){
-    app.innerHTML='<h2>領土地図</h2><input id="x" type="number" placeholder="X(ブロック)"><input id="z" type="number" placeholder="Z(ブロック)"><button id="go">座標を調べる</button><button id="in">拡大</button><button id="out">縮小</button><p id="hit">ドラッグで移動、クリックで所有国を表示。丸印はゲートです。</p><canvas></canvas>';
-    const cv=$('canvas'),g=cv.getContext('2d'),a=D.territories?.chunks||[],own=new Map();
-    for(let i=0;i+2<a.length;i+=3)own.set(a[i]+','+a[i+1],a[i+2]);
-    cv.width=cv.clientWidth;cv.height=cv.clientHeight;
-    let s=1,x=0,z=0,mark,drag;
-    const draw=()=>{
-      g.clearRect(0,0,cv.width,cv.height);
-      const px=v=>cv.width/2+(v-x)*s, pz=v=>cv.height/2+(v-z)*s;
-      for(const[k,id]of own){const[i,j]=k.split(',');g.fillStyle=color(C.get(id));g.fillRect(px(+i),pz(+j),Math.max(s,1),Math.max(s,1))}
-      g.strokeStyle=getComputedStyle(document.body).color;g.lineWidth=2;
-      for(const t of D.gates?.gates||[])if(t.status!=='CLEARED'){g.beginPath();g.arc(px(t.x/16),pz(t.z/16),4,0,7);g.stroke()}
-      if(mark)g.strokeRect(px(mark[0])-5,pz(mark[1])-5,10+s,10+s);
-    };
-    const look=(bx,bz)=>{const i=Math.floor(bx/16),j=Math.floor(bz/16),id=own.get(i+','+j);mark=[i,j];$('#hit').innerHTML=`X ${Math.floor(bx)}, Z ${Math.floor(bz)}(チャンク ${i}, ${j}): ${id==null?'所有国なし':nation(id)}`;draw()};
-    const zoom=f=>{s=Math.min(32,Math.max(.1,s*f));draw()};
-    $('#in').onclick=()=>zoom(1.6);$('#out').onclick=()=>zoom(1/1.6);
-    $('#go').onclick=()=>{const bx=+$('#x').value,bz=+$('#z').value;x=bx/16;z=bz/16;s=Math.max(s,4);look(bx,bz)};
-    cv.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2)};
-    cv.onpointerdown=e=>{drag={x:e.clientX,z:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)};
-    cv.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dz=e.clientY-drag.z;x-=dx/s;z-=dz/s;drag={x:e.clientX,z:e.clientY,moved:drag.moved+Math.abs(dx)+Math.abs(dz)};draw()};
-    cv.onpointerup=e=>{if(drag?.moved<5)look((x+(e.offsetX-cv.width/2)/s)*16,(z+(e.offsetY-cv.height/2)/s)*16);drag=null};
-    if(at){const[bx,bz]=at.split('_').map(Number);$('#x').value=bx;$('#z').value=bz;$('#go').click()}
-    else if(own.size){const p=[...own.keys()].map(k=>k.split(',').map(Number));const r=i=>p.reduce((m,v)=>[Math.min(m[0],v[i]),Math.max(m[1],v[i])],[1e9,-1e9]);const X=r(0),Z=r(1);x=(X[0]+X[1])/2;z=(Z[0]+Z[1])/2;s=Math.min(cv.width/(X[1]-X[0]+1),cv.height/(Z[1]-Z[0]+1));draw()}
   }
 };
 function route(){
@@ -133,12 +129,14 @@ function route(){
 }
 async function refresh(){
   try{
-    const d=await (await fetch('data.json',{cache:'no-store'})).json();
+    const d=await (await fetch('data.json?t='+Date.now(),{cache:'no-store'})).json();
     if(d.fetchedAt===D?.fetchedAt)return;
     load(d);
-    $('#stamp').innerHTML=`取得日時 ${date(d.fetchedAt)}(日本時間、約1時間ごとに更新)${d.errors.length?`<span class="bad"> 取得失敗: ${esc(d.errors.join('、'))}</span>`:''}`;
+    $('#stamp').innerHTML=`取得日時 ${date(d.fetchedAt)}(日本時間、約15分ごとに更新) 国王情報 ${date(d.times?.map)}${d.errors.length?`<span class="bad"> 取得失敗: ${esc(d.errors.join('、'))}</span>`:''}`;
     route();
   }catch{if(!D)app.textContent='data.json を読めません。先に node fetch.mjs を実行してください。'}
 }
-onhashchange=route; refresh(); setInterval(refresh,300000);
+$('#q').oninput=e=>{const q=e.target.value.trim().toLowerCase(), hit=n=>String(n).toLowerCase().includes(q);
+  $('#found').innerHTML=!q?'':[...P.filter(p=>hit(p.name)).slice(0,8).map(p=>player(p.name)),...[...C.values()].filter(c=>hit(c.name)).slice(0,5).map(c=>nation(c.id)),...CO.filter(c=>hit(c.name)).slice(0,5).map(c=>`<a href="#econ">${esc(c.name)}(企業)</a>`)].join(' ')||'見つかりません'};
+onhashchange=()=>{$('#q').value='';$('#found').innerHTML='';route();scrollTo(0,0)}; refresh(); setInterval(refresh,300000);
 </script></body></html>
